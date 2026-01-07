@@ -1,0 +1,406 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Medical Voice Assistant</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="stylesheet" href="https://stackpath.bootstrapcdn.com/bootstrap/4.5.2/css/bootstrap.min.css">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/5.15.3/css/all.min.css">
+    <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            background-color: #f5f5f5;
+            margin: 0;
+            padding: 0;
+            height: 100vh;
+        }
+        .chat-container {
+            max-width: 800px;
+            margin: 20px auto;
+            background: white;
+            border-radius: 10px;
+            box-shadow: 0 4px 8px rgba(0, 0, 0, 0.1);
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            height: calc(100vh - 40px);
+        }
+        .chat-header {
+            background-color: #4CAF50;
+            color: white;
+            padding: 15px;
+            text-align: center;
+            font-size: 18px;
+            font-weight: bold;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .assistant-status {
+            font-size: 14px;
+            padding: 5px 10px;
+            border-radius: 15px;
+            background-color: rgba(255, 255, 255, 0.2);
+        }
+        .chat-messages {
+            flex: 1;
+            overflow-y: auto;
+            padding: 15px;
+        }
+        .message {
+            margin-bottom: 15px;
+            padding: 10px 15px;
+            border-radius: 20px;
+            max-width: 80%;
+            word-wrap: break-word;
+        }
+        .user-message {
+            background-color: #e6f7ff;
+            margin-left: auto;
+            border-bottom-right-radius: 5px;
+        }
+        .bot-message {
+            background-color: #f0f0f0;
+            margin-right: auto;
+            border-bottom-left-radius: 5px;
+        }
+        .input-area {
+            display: flex;
+            padding: 15px;
+            background-color: #f9f9f9;
+            border-top: 1px solid #ddd;
+        }
+        .message-input {
+            flex: 1;
+            padding: 10px 15px;
+            border: 1px solid #ddd;
+            border-radius: 30px;
+            outline: none;
+        }
+        .control-buttons {
+            display: flex;
+            gap: 10px;
+            margin-left: 10px;
+        }
+        .btn-control {
+            background-color: #4CAF50;
+            color: white;
+            border: none;
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: all 0.3s ease;
+        }
+        .btn-control:hover {
+            transform: scale(1.1);
+        }
+        .btn-control.recording {
+            background-color: #f44336;
+            animation: pulse 1.5s infinite;
+        }
+        .btn-control.stop {
+            background-color: #f44336;
+        }
+        @keyframes pulse {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.1); }
+            100% { transform: scale(1); }
+        }
+        .status-indicator {
+            font-size: 12px;
+            color: #888;
+            text-align: center;
+            margin-top: 5px;
+            height: 20px;
+        }
+        .timestamp {
+            font-size: 10px;
+            color: #999;
+            margin-top: 5px;
+            display: block;
+        }
+        .commands-help {
+            font-size: 12px;
+            color: #666;
+            text-align: center;
+            padding: 5px;
+            background-color: #f9f9f9;
+            border-top: 1px solid #ddd;
+        }
+    </style>
+</head>
+<body>
+    <div class="chat-container">
+        <div class="chat-header">
+            <span>Medical Voice Assistant</span>
+            <span class="assistant-status" id="assistantStatus">Ready</span>
+        </div>
+        <div class="chat-messages" id="chatMessages">
+            <div class="message bot-message">
+                Hello! I'm your medical assistant. You can:
+                <br>• Type your questions
+                <br>• Click the microphone to speak
+                <br>• Say "stop" to end voice input
+                <br>• Say "clear" to clear chat
+                <br>How can I help you today?
+                <span class="timestamp">Now</span>
+            </div>
+        </div>
+        <div class="status-indicator" id="statusIndicator"></div>
+        <div class="input-area">
+            <input type="text" id="messageInput" class="message-input" placeholder="Type your message or click the microphone to speak..." autocomplete="off">
+            <div class="control-buttons">
+                <button id="voiceButton" class="btn-control" title="Start/Stop Voice Input">
+                    <i class="fas fa-microphone"></i>
+                </button>
+                <button id="stopButton" class="btn-control stop" title="Stop Assistant">
+                    <i class="fas fa-stop"></i>
+                </button>
+                <button id="sendButton" class="btn-control" title="Send Message">
+                    <i class="fas fa-paper-plane"></i>
+                </button>
+            </div>
+        </div>
+        <div class="commands-help">
+            Voice Commands: "stop" to end voice input | "clear" to clear chat
+        </div>
+    </div>
+
+    <script>
+        $(document).ready(function() {
+            let recognition;
+            let isListening = false;
+            let isSpeaking = false;
+            
+            // Initialize speech recognition
+            if (typeof webkitSpeechRecognition !== 'undefined') {
+                recognition = new webkitSpeechRecognition();
+                recognition.continuous = true;
+                recognition.interimResults = true;
+                recognition.lang = 'en-US';
+                
+                setupSpeechRecognition();
+            } else if (typeof SpeechRecognition !== 'undefined') {
+                recognition = new SpeechRecognition();
+                recognition.continuous = true;
+                recognition.interimResults = true;
+                recognition.lang = 'en-US';
+                
+                setupSpeechRecognition();
+            } else {
+                $("#voiceButton").prop("disabled", true);
+                $("#statusIndicator").text("Speech recognition not supported in this browser");
+            }
+            
+            function setupSpeechRecognition() {
+                recognition.onstart = function() {
+                    isListening = true;
+                    $("#voiceButton").addClass("recording");
+                    $("#assistantStatus").text("Listening...");
+                    $("#statusIndicator").text("Listening...");
+                };
+                
+                recognition.onend = function() {
+                    isListening = false;
+                    $("#voiceButton").removeClass("recording");
+                    $("#assistantStatus").text("Ready");
+                    $("#statusIndicator").text("");
+                };
+                
+                recognition.onresult = function(event) {
+                    let interimTranscript = '';
+                    let finalTranscript = '';
+                    
+                    for (let i = event.resultIndex; i < event.results.length; i++) {
+                        const transcript = event.results[i][0].transcript;
+                        if (event.results[i].isFinal) {
+                            finalTranscript += transcript;
+                        } else {
+                            interimTranscript += transcript;
+                        }
+                    }
+                    
+                    // Handle interim results
+                    if (interimTranscript !== '') {
+                        $("#messageInput").val(interimTranscript);
+                        $("#statusIndicator").text("Heard: " + interimTranscript);
+                    }
+                    
+                    // Handle final results
+                    if (finalTranscript !== '') {
+                        $("#messageInput").val(finalTranscript);
+                        
+                        // Check for commands
+                        const lowerTranscript = finalTranscript.toLowerCase().trim();
+                        
+                        if (lowerTranscript === 'stop') {
+                            stopVoiceInput();
+                        } else if (lowerTranscript === 'clear') {
+                            clearChat();
+                        } else {
+                            // Auto-send the message if it's not a command
+                            sendMessage();
+                        }
+                    }
+                };
+                
+                recognition.onerror = function(event) {
+                    console.error("Speech recognition error", event.error);
+                    isListening = false;
+                    $("#voiceButton").removeClass("recording");
+                    $("#assistantStatus").text("Error");
+                    $("#statusIndicator").text("Error: " + event.error);
+                };
+            }
+            
+            // Function to stop voice input
+            function stopVoiceInput() {
+                if (recognition && isListening) {
+                    recognition.stop();
+                    $("#assistantStatus").text("Stopped");
+                    $("#statusIndicator").text("Voice input stopped");
+                }
+                if (window.speechSynthesis && isSpeaking) {
+                    window.speechSynthesis.cancel();
+                    isSpeaking = false;
+                }
+            }
+            
+            // Function to clear chat
+            function clearChat() {
+                $("#chatMessages").html(`
+                    <div class="message bot-message">
+                        Chat cleared. How can I help you?
+                        <span class="timestamp">Now</span>
+                    </div>
+                `);
+            }
+            
+            // Toggle voice input
+            $("#voiceButton").on("click", function() {
+                if (!recognition) {
+                    alert("Speech recognition is not supported in your browser. Try Chrome or Edge.");
+                    return;
+                }
+                
+                if (!isListening) {
+                    recognition.start();
+                } else {
+                    recognition.stop();
+                }
+            });
+            
+            // Stop button handler
+            $("#stopButton").on("click", function() {
+                stopVoiceInput();
+            });
+            
+            // Function to speak text
+            function speakText(text) {
+                if (window.speechSynthesis) {
+                    // Stop any ongoing speech
+                    window.speechSynthesis.cancel();
+                    
+                    const utterance = new SpeechSynthesisUtterance(text);
+                    utterance.lang = 'en-US';
+                    utterance.rate = 1.0;
+                    utterance.pitch = 1.0;
+                    
+                    utterance.onstart = function() {
+                        isSpeaking = true;
+                        $("#assistantStatus").text("Speaking");
+                    };
+                    
+                    utterance.onend = function() {
+                        isSpeaking = false;
+                        $("#assistantStatus").text("Ready");
+                    };
+                    
+                    window.speechSynthesis.speak(utterance);
+                }
+            }
+            
+            // Function to send message
+            function sendMessage() {
+                const message = $("#messageInput").val().trim();
+                if (message === "") return;
+                
+                const now = new Date();
+                const timeString = now.getHours() + ":" + (now.getMinutes() < 10 ? '0' : '') + now.getMinutes();
+                
+                // Add user message
+                $("#chatMessages").append(`
+                    <div class="message user-message">
+                        ${message}
+                        <span class="timestamp">${timeString}</span>
+                    </div>
+                `);
+                
+                // Clear input and scroll
+                $("#messageInput").val("");
+                $("#chatMessages").scrollTop($("#chatMessages")[0].scrollHeight);
+                
+                // Update status
+                $("#assistantStatus").text("Processing");
+                $("#statusIndicator").text("Processing your request...");
+                
+                // Send to server
+                $.ajax({
+                    url: "/get",
+                    type: "POST",
+                    data: { msg: message },
+                    success: function(response) {
+                        $("#statusIndicator").text("");
+                        $("#assistantStatus").text("Responding");
+                        
+                        // Add bot response
+                        $("#chatMessages").append(`
+                            <div class="message bot-message">
+                                ${response}
+                                <span class="timestamp">${timeString}</span>
+                            </div>
+                        `);
+                        
+                        // Scroll and speak
+                        $("#chatMessages").scrollTop($("#chatMessages")[0].scrollHeight);
+                        speakText(response);
+                    },
+                    error: function(xhr, status, error) {
+                        $("#statusIndicator").text("Error: " + error);
+                        $("#assistantStatus").text("Error");
+                        
+                        // Add error message
+                        $("#chatMessages").append(`
+                            <div class="message bot-message">
+                                Sorry, there was an error processing your request. Please try again.
+                                <span class="timestamp">${timeString}</span>
+                            </div>
+                        `);
+                        
+                        $("#chatMessages").scrollTop($("#chatMessages")[0].scrollHeight);
+                        console.error("AJAX error:", status, error);
+                    }
+                });
+            }
+            
+            // Send button handler
+            $("#sendButton").on("click", sendMessage);
+            
+            // Enter key handler
+            $("#messageInput").on("keypress", function(e) {
+                if (e.which === 13) {
+                    sendMessage();
+                    e.preventDefault();
+                }
+            });
+            
+            // Focus input on page load
+            $("#messageInput").focus();
+        });
+    </script>
+</body>
+</html>

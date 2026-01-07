@@ -1,0 +1,140 @@
+from flask import Flask, render_template, request
+from dotenv import load_dotenv
+import os
+import json
+import random
+import google.generativeai as genai
+import openai
+import traceback
+import sys
+
+app = Flask(__name__)
+
+load_dotenv()
+
+# Configure APIs from environment variables
+OPENAI_API_KEY = os.getenv('OPENAI_API_KEY')
+GEMINI_API_KEY = os.getenv('GEMINI_API_KEY')
+
+# Set up OpenAI
+openai.api_key = OPENAI_API_KEY
+
+# Set up Gemini
+genai.configure(api_key=GEMINI_API_KEY)
+
+# Configure the Gemini model
+generation_config = {
+    "temperature": 0.4,
+    "top_p": 0.95,
+    "top_k": 0,
+    "max_output_tokens": 500,
+}
+
+# Set up the Gemini model
+model = genai.GenerativeModel(
+    model_name="gemini-pro",
+    generation_config=generation_config
+)
+
+# Fallback responses for common medical queries
+FALLBACK_RESPONSES = {
+    "fever": [
+        "Fever is generally defined as a body temperature above 98.6°F (37°C). Common causes include infections, inflammatory conditions, and certain medications. For mild fevers (below 102°F/39°C), rest, hydration, and over-the-counter medications like acetaminophen or ibuprofen may help. Consult a doctor if the fever is high, persistent, or accompanied by severe symptoms.",
+        "A fever is your body's natural response to fighting infections. For adults, you can manage mild fevers with rest, plenty of fluids, and medications like acetaminophen. If your fever is above 103°F (39.4°C), lasts more than three days, or is accompanied by severe headache, rash, or neck stiffness, you should seek medical attention."
+    ],
+    "headache": [
+        "Headaches can be caused by stress, dehydration, eye strain, or underlying health conditions. For occasional headaches, rest, hydration, and over-the-counter pain relievers may help. If headaches are severe, sudden, or accompanied by other symptoms like vision changes or neck stiffness, consult a healthcare provider.",
+        "Tension headaches and migraines are common types of headaches. They can be managed with rest, staying in a quiet dark room, and over-the-counter pain relievers. Chronic or severe headaches should be evaluated by a healthcare professional."
+    ],
+    "cold": [
+        "The common cold is a viral infection affecting the upper respiratory tract. Symptoms include runny nose, sore throat, cough, and mild fever. Treatment focuses on symptom relief: rest, hydration, and over-the-counter medications for specific symptoms. Most colds resolve within 7-10 days.",
+        "For a common cold, the best approach is rest, staying hydrated, and using over-the-counter medications to manage symptoms. Antibiotics are not effective against colds since they're caused by viruses. If symptoms worsen or last more than 10 days, consult a healthcare provider."
+    ],
+    "pain": [
+        "Pain management depends on the cause and severity. For mild to moderate pain, rest, ice/heat therapy, and over-the-counter medications like acetaminophen or NSAIDs may help. Chronic or severe pain should be evaluated by a healthcare provider for appropriate treatment, which might include prescription medications, physical therapy, or other interventions.",
+        "Pain can be managed through various approaches including medication, physical therapy, rest, and lifestyle modifications. The appropriate treatment depends on the cause and nature of the pain. For persistent or severe pain, it's best to consult with a healthcare provider."
+    ],
+    "acne": [
+        "Acne is a common skin condition that occurs when hair follicles become clogged with oil and dead skin cells. For mild to moderate acne, over-the-counter products containing benzoyl peroxide or salicylic acid can help. Keep your skin clean, avoid picking at pimples, and consider non-comedogenic skin products. If acne is severe or persistent, consult a dermatologist for prescription treatments.",
+        "For acne management: wash affected areas gently twice daily with mild cleanser, use non-comedogenic moisturizers and sunscreen, try topical products with ingredients like benzoyl peroxide, salicylic acid, or adapalene. Avoid touching your face and clean items that contact your skin regularly. For severe or cystic acne, consult a dermatologist for prescription options such as antibiotics, retinoids, or hormonal treatments."
+    ]
+}
+
+@app.route("/")
+def index():
+    return render_template('chat.html')
+
+@app.route("/get", methods=["GET", "POST"])
+def chat():
+    msg = request.form["msg"]
+    print(f"Received query: {msg}")
+    
+    # Try OpenAI API first
+    try:
+        print("Trying OpenAI API...")
+        print(f"Using OpenAI API key: {OPENAI_API_KEY[:10]}...")
+        
+        response = openai.chat.completions.create(
+            model="gpt-3.5-turbo",
+            messages=[
+                {"role": "system", "content": "You are a medical assistant that provides helpful, accurate, and ethical information. If you're not sure about something, acknowledge your limitations. Always provide evidence-based information and recommend consulting healthcare professionals for personalized advice. Include information from standard medical textbooks when appropriate."},
+                {"role": "user", "content": msg}
+            ],
+            max_tokens=500,
+            temperature=0.4
+        )
+        answer = response.choices[0].message.content
+        print("OpenAI API Response successful")
+        return answer
+    except Exception as e:
+        # Log the OpenAI error in detail
+        print(f"OpenAI API error: {str(e)}")
+        print(f"Error type: {type(e).__name__}")
+        print(f"Traceback: {traceback.format_exc()}")
+        
+        # Try Gemini API as backup
+        try:
+            print("Trying Gemini API...")
+            print(f"Using Gemini API key: {GEMINI_API_KEY[:10]}...")
+            
+            # Create a system prompt
+            system_prompt = "You are a medical assistant that provides helpful, accurate, and ethical information. If you're not sure about something, acknowledge your limitations. Always provide evidence-based information and recommend consulting healthcare professionals for personalized advice. Include information from standard medical textbooks when appropriate."
+            
+            # Create a chat session
+            chat = model.start_chat(history=[])
+            
+            # Send the message with the system prompt included
+            response = chat.send_message(f"{system_prompt}\n\nUser query: {msg}")
+            
+            # Get the response text
+            answer = response.text
+            print("Gemini API Response successful")
+            return answer
+        except Exception as e:
+            # Log the Gemini error in detail
+            print(f"Gemini API error: {str(e)}")
+            print(f"Error type: {type(e).__name__}")
+            print(f"Traceback: {traceback.format_exc()}")
+            
+            # Both APIs failed, use fallback responses
+            print("Both APIs failed, using fallback responses")
+            
+            # Check if any keywords match in the user's message
+            for keyword, responses in FALLBACK_RESPONSES.items():
+                if keyword.lower() in msg.lower():
+                    answer = random.choice(responses)
+                    answer = f"[Using offline mode due to API limitations] {answer}\n\nPlease note: This is a pre-defined response. For personalized medical advice, consult a healthcare professional."
+                    return answer
+            
+            # Default fallback response if no keywords match
+            answer = "[Using offline mode due to API limitations] I'm unable to provide specific information about your query at the moment. For medical concerns, it's best to consult with a healthcare professional. Common health advice includes staying hydrated, getting adequate rest, and seeking medical attention for persistent or severe symptoms.\n\nPlease note: This is a pre-defined response. For personalized medical advice, consult a healthcare professional."
+            return answer
+
+if __name__ == '__main__':
+    # Print API keys status at startup
+    print("=== API Configuration ===")
+    print(f"OpenAI API Key configured: {'Yes' if OPENAI_API_KEY else 'No'}")
+    print(f"Gemini API Key configured: {'Yes' if GEMINI_API_KEY else 'No'}")
+    print("========================")
+    
+    app.run(host="0.0.0.0", port=8080, debug=True)
